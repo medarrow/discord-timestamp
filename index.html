@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Discord timestamp generator</title>
-<meta name="claude:search" content="A small tool that turns a date and time into Discord timestamp markdown like <t:1234567890:F>, which shows each reader the time in their own timezone. Type a time such as 'friday 6pm' or 'today at 5pm ST', and copy any of the nine formats. A server-time panel shows a live clock, with an optional override for the server's name and timezone. Has themes, a moon/sun dark-mode switch, a 12h/24h switch, text size buttons and a compact mode. A timezone converter and Discord time tag maker.">
+<meta name="claude:search" content="A small tool that turns a date and time into Discord timestamp markdown like <t:1234567890:F>, which shows each reader the time in their own timezone. Type a time such as 'friday 6pm' or 'today at 5pm ST', and copy any of the nine formats. A clock row shows live server time, your local time and the selected timezone, with an optional override for the server's name and timezone. Has themes, a moon/sun dark-mode switch, a 12h/24h switch, text size buttons and a compact mode. A timezone converter and Discord time tag maker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@700&family=JetBrains+Mono:wght@500&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -59,7 +59,11 @@ input[type=text],input[type=date],input[type=time],select{width:100%;min-height:
 
 /* server panel */
 .srv{margin-bottom:16px}
-.srvtop{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 20px}
+[hidden]{display:none!important}
+.clocks{display:flex;flex-wrap:wrap;gap:12px 32px}
+.ck label{font-weight:700;margin-bottom:2px}
+.ck+.ck .clock{color:var(--ink)}
+.srvtop{display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:10px 20px}
 .srvset{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}
 .srvset[hidden]{display:none}
 @media(max-width:640px){.srvset{grid-template-columns:minmax(0,1fr)}}
@@ -88,9 +92,10 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 7%,transparent)}
 .compact .lede,.compact .srv .hint.help,.compact #tzdiff,.compact .pick{display:none}
 .compact .panel{padding:12px;border-radius:10px}
 .compact .srv{margin-bottom:10px}
-.compact .clock{font-size:1.2rem;display:inline}
-.compact #srvdate{display:inline;margin-left:8px}
-.compact .srvtop>div>label{display:none}
+.compact .clock{font-size:1.15rem}
+.compact .ck .hint{display:none}
+.compact .clocks{gap:6px 24px}
+.compact .ck label{font-size:.75rem;color:var(--mute);margin:0}
 .compact .grid{gap:10px}
 .compact input[type=text],.compact select{min-height:38px;padding:6px 10px}
 .compact .conv{margin-top:10px;padding:8px 12px}
@@ -130,10 +135,10 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 7%,transparent)}
 
 <div class="panel srv">
   <div class="srvtop">
-    <div>
-      <label>Server time is…</label>
-      <div class="clock" id="srvclock">--:--:--</div>
-      <div class="hint" id="srvdate"></div>
+    <div class="clocks">
+      <div class="ck"><label id="srvlabel">Server time</label><div class="clock" id="srvclock">--:--:--</div><div class="hint" id="srvdate"></div></div>
+      <div class="ck"><label id="loclabel">Your time</label><div class="clock" id="locclock">--:--:--</div><div class="hint" id="locdate"></div></div>
+      <div class="ck" id="selck" hidden><label id="sellabel">Selected zone</label><div class="clock" id="selclock">--:--:--</div><div class="hint" id="seldate"></div></div>
     </div>
     <label class="chk"><input type="checkbox" id="srvover"> Override server time</label>
   </div>
@@ -396,11 +401,21 @@ function buildTzLists() {
   try { saved = localStorage.getItem('dts.tz'); } catch {}
   $('tz').value = saved && [...$('tz').options].some(o => o.value === saved) ? saved : 'server';
 }
+const clockText = p => h12() ? `${p.h % 12 || 12}:${pad(p.mi)}:${pad(p.s)} ${p.h < 12 ? 'AM' : 'PM'}` : `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`;
+function setClock(id, name, tz, now) {
+  $(id + 'label').textContent = `${name} · ${abbr(now, tz)}`;
+  $(id + 'clock').textContent = clockText(partsIn(now, tz));
+  $(id + 'date').textContent = new Date(now).toLocaleDateString(undefined, {timeZone: tz, weekday: 'long', month: 'short', day: 'numeric'}) +
+    ` · ${offLabel(offsetMin(now, tz))}`;
+}
 function tick() {
-  const now = Date.now(), p = partsIn(now, srv().tz);
-  $('srvclock').textContent = h12() ? `${p.h % 12 || 12}:${pad(p.mi)}:${pad(p.s)} ${p.h < 12 ? 'AM' : 'PM'}` : `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`;
-  $('srvdate').textContent = new Date(now).toLocaleDateString(undefined, {timeZone: srv().tz, weekday: 'long', month: 'short', day: 'numeric'}) +
-    ` · ${abbr(now, srv().tz)} (${offLabel(offsetMin(now, srv().tz))})`;
+  const now = Date.now(), v = $('tz').value;
+  setClock('srv', srv().name || 'Server time', srv().tz, now);
+  setClock('loc', 'Your time', LOCAL, now);
+  // third clock only when "That time is in…" is some other zone
+  const other = v && v !== 'server' && v !== LOCAL && v !== srv().tz;
+  $('selck').hidden = !other;
+  if (other) setClock('sel', $('tz').selectedOptions[0].textContent.replace(/\s*\(UTC[^)]*\)$/, ''), v, now);
 }
 
 const out = ok => { $('conv').style.opacity = $('rows').style.opacity = ok ? '' : '.35'; };
@@ -474,7 +489,7 @@ $('rows').addEventListener('click', async e => {
 });
 $('when').addEventListener('input', () => { fromPicker = false; render(); });
 for (const id of ['pdate', 'ptime']) $(id).addEventListener('input', () => { fromPicker = true; $('when').value = ''; render(); });
-$('tz').addEventListener('change', () => { try { localStorage.setItem('dts.tz', $('tz').value); } catch {} render(); });
+$('tz').addEventListener('change', () => { try { localStorage.setItem('dts.tz', $('tz').value); } catch {} tick(); render(); });
 $('srvname').addEventListener('input', () => { CUSTOM.name = $('srvname').value.trim(); saveSrv(); serverLabel(); render(); });
 $('srvtz').addEventListener('change', () => { CUSTOM.tz = $('srvtz').value; saveSrv(); serverLabel(); tick(); render(); });
 $('srvover').addEventListener('change', () => { CUSTOM.override = $('srvover').checked; $('srvset').hidden = !CUSTOM.override; saveSrv(); serverLabel(); tick(); render(); });
