@@ -142,7 +142,7 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 7%,transparent)}
       <select id="srvtz"></select>
     </div>
   </div>
-  <div class="hint help">End your text with <b>server time</b>, <b>ST</b> or the server's nickname to use server time, e.g. <i>today at 5pm server time</i> or <i>today @ noon ST</i>. <b>local</b> or <b>my time</b> uses yours.</div>
+  <div class="hint help">End your text with <b>server time</b>, <b>ST</b>, or the server's nickname (or its first word) to use server time, e.g. <i>today at 5pm server time</i> or <i>today @ noon ST</i>. <b>local</b> or <b>my time</b> uses yours.</div>
 </div>
 
 <div class="panel">
@@ -341,13 +341,18 @@ function abbr(ms, tz) {
 // pull "server time" / "ST" / nickname / "local" off the end (or anywhere) of the text
 const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function zoneWords(text) {
+  // the nickname (whole, then its first word) is tried before the built-in words
+  const nick = (srv().name || '').trim(), first = nick.split(/\s+/)[0];
   const words = [
-    ...[srv().name, 'server time', 'servertime', 'server', 'st'].map(w => [w, 'server']),
-    ...['local time', 'my time', 'local', 'lt'].map(w => [w, 'local']),
-  ].filter(w => w[0].trim()).sort((a, b) => b[0].length - a[0].length);
+    ...[nick, first].filter((w, i, a) => w && a.indexOf(w) === i).map(w => [w, 'server']),
+    ...[
+      ...['server time', 'servertime', 'server', 'st'].map(w => [w, 'server']),
+      ...['local time', 'my time', 'local', 'lt'].map(w => [w, 'local']),
+    ].sort((a, b) => b[0].length - a[0].length),
+  ];
   let s = ' ' + text.replace(/@/g, ' @ ') + ' ', zone = null;
   for (const [w, z] of words) {
-    const re = new RegExp('\\s(?:in\\s+|on\\s+)?(?:\\()?' + esc(w.toLowerCase()) + '(?:\\))?(?=\\s)', 'i');
+    const re = new RegExp('\\s(?:in\\s+|on\\s+)?(?:\\()?' + esc(w.toLowerCase()) + '(?:\\s+time)?(?:\\))?(?=\\s)', 'i');
     if (re.test(s)) { s = s.replace(re, ' '); zone = z; break; }
   }
   return {text: s.trim(), zone};
