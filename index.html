@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-skin="raven">
+<html lang="en" data-skin="raven" style="color-scheme:dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Discord timestamp generator</title>
-<meta name="claude:search" content="A small tool that turns a date and time into Discord timestamp markdown like <t:1234567890:F>, which shows each reader the time in their own timezone. Type a time such as 'friday 6pm' or 'today at 5pm ST', and copy any of the nine formats. A server-time panel shows a live clock, with an optional override for the server's name and timezone. Has themes, a moon/sun dark-mode switch, text size buttons and a compact mode. A timezone converter and Discord time tag maker.">
+<meta name="claude:search" content="A small tool that turns a date and time into Discord timestamp markdown like <t:1234567890:F>, which shows each reader the time in their own timezone. Type a time such as 'friday 6pm' or 'today at 5pm ST', and copy any of the nine formats. A server-time panel shows a live clock, with an optional override for the server's name and timezone. Has themes, a moon/sun dark-mode switch, a 12h/24h switch, text size buttons and a compact mode. A timezone converter and Discord time tag maker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Cinzel:wght@700&family=JetBrains+Mono:wght@500&family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -45,6 +45,7 @@ input[type=text],input[type=date],input[type=time],select{width:100%;min-height:
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{min-height:40px;min-width:44px;border:0;background:var(--card);cursor:pointer;font-weight:700}
 .seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--btnink)}
 .seg button:disabled{opacity:.35;cursor:default}
 .chk{display:inline-flex;align-items:center;gap:8px;margin:0;font-weight:700;cursor:pointer;min-height:40px}
 .chk input{width:18px;height:18px;accent-color:var(--acc);margin:0}
@@ -99,7 +100,7 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 7%,transparent)}
 .compact td.btn button{min-height:32px;min-width:58px;padding:4px 10px}
 </style>
 </head>
-<body>
+<body class="compact">
 <main>
 <header>
   <h1>Discord timestamp generator</h1>
@@ -112,6 +113,10 @@ tr:hover td{background:color-mix(in srgb,var(--acc) 7%,transparent)}
     <div class="seg" role="group" aria-label="Text size">
       <button type="button" id="fsdown" aria-label="Smaller text">A−</button>
       <button type="button" id="fsup" aria-label="Larger text">A+</button>
+    </div>
+    <div class="seg" role="group" aria-label="Hour format">
+      <button type="button" id="h12" aria-pressed="false">12h</button>
+      <button type="button" id="h24" aria-pressed="false">24h</button>
     </div>
     <label class="chk"><input type="checkbox" id="compact"> Compact</label>
     <button type="button" class="mode" id="mode" role="switch" aria-checked="false" aria-label="Dark mode">
@@ -297,7 +302,11 @@ const srv = () => CUSTOM.override ? CUSTOM : SRV_DEFAULT;
 const zoneOf = v => v === 'server' ? srv().tz : v;
 
 // ---- look: theme, dark mode, text size, compact ----
-const PREF = {skin: 'raven', mode: null, scale: 1, compact: false};
+const PREF = {skin: 'raven', mode: 'dark', scale: 1, compact: true, hours: null};
+// 12h where the viewer's locale uses it (US, CA, AU, IN…), else 24h
+const LOCALE_H12 = /h1[12]/.test(new Intl.DateTimeFormat(undefined, {hour: 'numeric'}).resolvedOptions().hourCycle || '');
+const h12 = () => PREF.hours ? PREF.hours === '12' : LOCALE_H12;
+const H = o => o && (o.hour || o.timeStyle) ? {...o, hour12: h12()} : o;
 try { Object.assign(PREF, JSON.parse(localStorage.getItem('dts.prefs')) || {}); } catch {}
 const SCALES = [0.85, 0.925, 1, 1.1, 1.2, 1.35];
 const ICON = {sun: document.querySelector('#mode .sun').outerHTML, moon: document.querySelector('#mode .moon').outerHTML};
@@ -317,6 +326,7 @@ function applyPrefs() {
   $('knob').innerHTML = dark ? ICON.moon : ICON.sun;
   $('skin').value = PREF.skin;
   $('compact').checked = PREF.compact;
+  $('h12').setAttribute('aria-pressed', h12()); $('h24').setAttribute('aria-pressed', !h12());
   const i = SCALES.indexOf(PREF.scale);
   $('fsdown').disabled = i <= 0; $('fsup').disabled = i >= SCALES.length - 1;
   try { localStorage.setItem('dts.prefs', JSON.stringify(PREF)); } catch {}
@@ -388,7 +398,7 @@ function buildTzLists() {
 }
 function tick() {
   const now = Date.now(), p = partsIn(now, srv().tz);
-  $('srvclock').textContent = `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`;
+  $('srvclock').textContent = h12() ? `${p.h % 12 || 12}:${pad(p.mi)}:${pad(p.s)} ${p.h < 12 ? 'AM' : 'PM'}` : `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`;
   $('srvdate').textContent = new Date(now).toLocaleDateString(undefined, {timeZone: srv().tz, weekday: 'long', month: 'short', day: 'numeric'}) +
     ` · ${abbr(now, srv().tz)} (${offLabel(offsetMin(now, srv().tz))})`;
 }
@@ -417,7 +427,7 @@ function render() {
     if (!r) { hint.textContent = "Couldn't read that — try e.g. 'fri 18:00 ST' or '12/24 6pm'."; hint.className = 'hint bad'; out(false); return; }
     ms = r.ms;
     hint.textContent = r.now ? 'Leave empty for right now.' : r.rel ? 'Relative to right now (timezone doesn’t matter).' : 'Read as: ' +
-      new Date(ms).toLocaleString(undefined, {timeZone: tz, dateStyle: 'full', timeStyle: 'short'}) + note;
+      new Date(ms).toLocaleString(undefined, H({timeZone: tz, dateStyle: 'full', timeStyle: 'short'})) + note;
     hint.className = 'hint';
     const p = partsIn(ms, zoneOf($('tz').value));
     $('pdate').value = `${p.y}-${pad(p.mo)}-${pad(p.d)}`;
@@ -428,7 +438,7 @@ function render() {
   const diff = offsetMin(ms, tz) - offsetMin(ms, LOCAL);
   $('tzdiff').textContent = (isSrv ? 'Server time is ' : 'That zone is ') + (diff === 0 ? 'the same as your local time.' :
     `${Math.abs(diff / 60)} h ${diff > 0 ? 'ahead of' : 'behind'} you on that date.`);
-  const fmt = z => new Date(ms).toLocaleString(undefined, {timeZone: z, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) + ' ' + abbr(ms, z);
+  const fmt = z => new Date(ms).toLocaleString(undefined, H({timeZone: z, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})) + ' ' + abbr(ms, z);
   $('conv').innerHTML = `<b></b><span></span>`;
   const c = $('conv').children;
   if (tz === LOCAL && !isSrv) { c[0].textContent = fmt(LOCAL); c[1].textContent = 'your time'; }
@@ -450,7 +460,7 @@ function relative(ms) {
 function previews() {
   for (const td of document.querySelectorAll('td.prev')) {
     const f = FORMATS.find(x => x[0] === td.dataset.k)[1];
-    td.textContent = f ? new Date(current).toLocaleString(undefined, f) : relative(current);
+    td.textContent = f ? new Date(current).toLocaleString(undefined, H(f)) : relative(current);
   }
 }
 
@@ -468,6 +478,8 @@ $('tz').addEventListener('change', () => { try { localStorage.setItem('dts.tz', 
 $('srvname').addEventListener('input', () => { CUSTOM.name = $('srvname').value.trim(); saveSrv(); serverLabel(); render(); });
 $('srvtz').addEventListener('change', () => { CUSTOM.tz = $('srvtz').value; saveSrv(); serverLabel(); tick(); render(); });
 $('srvover').addEventListener('change', () => { CUSTOM.override = $('srvover').checked; $('srvset').hidden = !CUSTOM.override; saveSrv(); serverLabel(); tick(); render(); });
+
+for (const [id, v] of [['h12', '12'], ['h24', '24']]) $(id).addEventListener('click', () => { PREF.hours = v; applyPrefs(); tick(); render(); });
 
 buildTzLists();
 tick();
